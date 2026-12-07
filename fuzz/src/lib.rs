@@ -494,7 +494,15 @@ fn fuzz_mcp_transport(data: &[u8]) -> Result<(), String> {
                 .write_all(&request)
                 .await
                 .map_err(|error| error.to_string())?;
-            stream.shutdown().await.map_err(|error| error.to_string())?;
+            // Only the raw case half-closes: its bytes may not end a request,
+            // and the end of the stream tells the server so. The others are
+            // complete requests with `Connection: close`, read as real
+            // clients do. hyper closes a half-closed connection without
+            // answering when it sees the end of the stream before the answer
+            // is ready, which on macOS dropped 401 and 403 replies.
+            if case == 0 {
+                stream.shutdown().await.map_err(|error| error.to_string())?;
+            }
             let mut reply = Vec::new();
             stream
                 .take(128 * 1024 + 1)
