@@ -1442,8 +1442,10 @@ fn write_inner(
             ),
         ));
     }
-    #[cfg(unix)]
-    let mut existing_mode = None;
+    // The mode of the file being replaced, kept by confined publication
+    // (macOS and Linux only).
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let mut existing_mode: Option<u32> = None;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let confined_existing = match &mode {
         OutputMode::Confined(target) => Some(target.existing()),
