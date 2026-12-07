@@ -695,37 +695,53 @@ async fn guard_with_timeout(
         .uri()
         .authority()
         .map(|authority| authority.as_str().to_owned());
-    match guard.refusal(request.headers(), authority.as_deref()) {
-        None => {
-            let (parts, body) = request.into_parts();
-            let bytes = match tokio::time::timeout(
-                body_timeout,
-                axum::body::to_bytes(body, MAX_HTTP_BODY_BYTES),
+    if let Some(refusal) = guard.refusal(request.headers(), authority.as_deref()) {
+        // Read what is left of a refused request (at most the body cap, for
+        // at most a second) before answering. The answer closes the
+        // connection; closing with unread bytes makes the kernel reset it,
+        // and on macOS the reset can discard the answer before the client
+        // reads it, so the client would never see its 401 or 403.
+        let (_, body) = request.into_parts();
+        let _ = tokio::time::timeout(
+            REFUSAL_DRAIN_TIMEOUT,
+            axum::body::to_bytes(body, MAX_HTTP_BODY_BYTES),
+        )
+        .await;
+        return refusal_response(refusal);
+    }
+    let (parts, body) = request.into_parts();
+    let bytes = match tokio::time::timeout(
+        body_timeout,
+        axum::body::to_bytes(body, MAX_HTTP_BODY_BYTES),
+    )
+    .await
+    {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                [(header::CONNECTION, "close")],
+                "the request body could not be read within 16 KiB",
             )
-            .await
-            {
-                Ok(Ok(bytes)) => bytes,
-                Ok(Err(_)) => {
-                    return (
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        [(header::CONNECTION, "close")],
-                        "the request body could not be read within 16 KiB",
-                    )
-                        .into_response();
-                }
-                Err(_) => {
-                    return (
-                        StatusCode::REQUEST_TIMEOUT,
-                        [(header::CONNECTION, "close")],
-                        "the request body did not arrive in time",
-                    )
-                        .into_response();
-                }
-            };
-            next.run(Request::from_parts(parts, axum::body::Body::from(bytes)))
-                .await
+                .into_response();
         }
-        Some((status, message)) if status == StatusCode::UNAUTHORIZED => (
+        Err(_) => {
+            return (
+                StatusCode::REQUEST_TIMEOUT,
+                [(header::CONNECTION, "close")],
+                "the request body did not arrive in time",
+            )
+                .into_response();
+        }
+    };
+    next.run(Request::from_parts(parts, axum::body::Body::from(bytes)))
+        .await
+}
+
+/// The answer to a refused request; it closes the connection.
+fn refusal_response((status, message): (StatusCode, &'static str)) -> Response {
+    if status == StatusCode::UNAUTHORIZED {
+        return (
             status,
             [
                 (header::WWW_AUTHENTICATE, "Bearer"),
@@ -733,12 +749,13 @@ async fn guard_with_timeout(
             ],
             message,
         )
-            .into_response(),
-        Some((status, message)) => {
-            (status, [(header::CONNECTION, "close")], message).into_response()
-        }
+            .into_response();
     }
+    (status, [(header::CONNECTION, "close")], message).into_response()
 }
+
+/// How long a refused request may take to send the rest of its body.
+pub(crate) const REFUSAL_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Connections the HTTP transport serves at once. Further ones wait in the
 /// listen queue until one ends.
