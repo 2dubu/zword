@@ -996,6 +996,8 @@ fn evidence_bits(evidence: &[CandidateEvidence]) -> (u32, Option<u64>) {
             | CandidateEvidence::ElfLifecycleTailJump { .. } => bits |= evidence::LIFECYCLE,
             CandidateEvidence::MachoFunctionStarts => bits |= evidence::FUNCTION_STARTS,
             CandidateEvidence::MachoSymbol { .. } => bits |= evidence::SYMBOL,
+            CandidateEvidence::MachoObjcMetadata => bits |= evidence::OBJC_METADATA,
+            CandidateEvidence::MachoSwiftMetadata => bits |= evidence::SWIFT_METADATA,
             CandidateEvidence::GoRuntimeFunction { declared_size, .. } => {
                 bits |= evidence::GO_RUNTIME;
                 declared = declared.or(Some(declared_size).filter(|&size| size != 0));

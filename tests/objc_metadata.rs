@@ -4,10 +4,13 @@
 //! protocol_t, category_t) and `<mach-o/loader.h>`. Expected values are the
 //! values written into the fixture, not output of the parser.
 
+mod common;
 #[path = "objc_builder.rs"]
 mod objc_builder;
 
 use objc_builder::*;
+use zword::discovery::{self, CandidateConfidence, CandidateEvidence, DiscoveryLimits};
+use zword::image::Image;
 use zword::macho_meta::{MachoMeta, MetaStatus, PlainPointers, pointer_source};
 use zword::objc::{self, ClassTarget};
 
@@ -401,6 +404,55 @@ fn method_functions_are_named_by_runtime_conventions() {
     ];
     let got: Vec<(u64, &str)> = functions.iter().map(|(a, n)| (*a, n.as_str())).collect();
     assert_eq!(got, expected);
+}
+
+/// A sweep's discovery starts a function at every method implementation
+/// and selector stub the metadata lists. The fixture has no
+/// `LC_FUNCTION_STARTS`, no symbol table and no call between its methods,
+/// so no other evidence reaches them.
+#[test]
+fn discovery_starts_functions_at_the_methods_the_metadata_lists() {
+    const RET: u32 = 0xd65f_03c0;
+    let mut m = fixture(CPU_TYPE_ARM64);
+    for imp in [0x1000, 0x1010, 0x1020, 0x1030, 0x1040] {
+        m.u32(a(imp), RET);
+    }
+    let scratch = common::Scratch::new("objc-metadata-starts");
+    let image = Image::open(&scratch.file("objc.macho", &m.finish())).unwrap();
+    let found = discovery::discover(&image, DiscoveryLimits::default());
+    assert!(
+        !found
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("runtime metadata")),
+        "{:?}",
+        found.warnings
+    );
+    for (address, name) in [
+        (a(0x1000), "-[Base init]"),
+        (a(0x1010), "-[Foo doThing:with:]"),
+        (a(0x1020), "+[Foo create]"),
+        (a(0x1030), "-[Foo(Extra) extra]"),
+        (a(0x1040), "+[Foo(Extra) shared]"),
+        (a(0x1800), "objc_msgSend$doThing:with:"),
+    ] {
+        let candidate = found
+            .candidates
+            .iter()
+            .find(|candidate| candidate.address == address)
+            .unwrap_or_else(|| panic!("{name} at {address:#x} is no candidate"));
+        assert_eq!(
+            candidate.confidence,
+            CandidateConfidence::RuntimeTable,
+            "{name}"
+        );
+        assert_eq!(
+            candidate.evidence,
+            [CandidateEvidence::MachoObjcMetadata],
+            "{name}"
+        );
+        assert_eq!(candidate.name.as_deref(), Some(name));
+    }
 }
 
 #[test]

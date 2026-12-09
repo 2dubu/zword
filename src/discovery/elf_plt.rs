@@ -640,6 +640,7 @@ mod tests {
                     objc_tail_stubs: false,
                     pe_hybrid_code_map: false,
                     stub_sections_and_padding: false,
+                    macho_metadata_starts: false,
                 },
             );
             assert!(
@@ -658,6 +659,7 @@ mod tests {
                     objc_tail_stubs: false,
                     pe_hybrid_code_map: false,
                     stub_sections_and_padding: false,
+                    macho_metadata_starts: false,
                 },
             );
             let resolver = result

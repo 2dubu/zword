@@ -155,6 +155,13 @@ pub enum CandidateEvidence {
     MachoSymbol {
         external: bool,
     },
+    /// An Objective-C method implementation or `objc_msgSend$selector` stub
+    /// that the image's Objective-C metadata lists (`crate::objc`). The row
+    /// is observed; that it starts a function is the runtime's contract.
+    MachoObjcMetadata,
+    /// A Swift type metadata access function or the Swift entry point that
+    /// the image's Swift metadata lists (`crate::swift`).
+    MachoSwiftMetadata,
     GoRuntimeFunction {
         layout: GoPclnLayout,
         table_entry_file_offset: u64,
@@ -535,6 +542,13 @@ pub(crate) struct DiscoveryPolicy {
     /// jumps through a relocated GOT slot as a named import stub, and keep
     /// alignment padding from starting a PE x86-64 function (sweep v125 on).
     pub stub_sections_and_padding: bool,
+    /// Seed the functions a Mach-O image's Objective-C and Swift metadata
+    /// list: method implementations, selector stubs, type metadata access
+    /// functions and the Swift entry point (sweep v126 on). The function
+    /// index already takes these starts; without them a sweep of an image
+    /// that lacks `LC_FUNCTION_STARTS` reaches only the methods its decoded
+    /// control flow happens to call directly.
+    pub macho_metadata_starts: bool,
 }
 
 impl DiscoveryPolicy {
@@ -545,6 +559,7 @@ impl DiscoveryPolicy {
         objc_tail_stubs: true,
         pe_hybrid_code_map: true,
         stub_sections_and_padding: true,
+        macho_metadata_starts: true,
     };
 }
 
@@ -1009,6 +1024,39 @@ fn discover_core(
             {
                 candidate.name = symbol.name;
             }
+        }
+    }
+    if policy.macho_metadata_starts && image.info.format == "macho" {
+        match crate::macho_meta_query::read_image(image) {
+            Ok(Some(metadata)) => {
+                for (address, name, named_by) in metadata.named_functions() {
+                    if !state.is_code_address(address) {
+                        continue;
+                    }
+                    state.candidate(
+                        address,
+                        CandidateConfidence::RuntimeTable,
+                        match named_by {
+                            crate::macho_meta_query::NamedBy::Objc => {
+                                CandidateEvidence::MachoObjcMetadata
+                            }
+                            crate::macho_meta_query::NamedBy::Swift => {
+                                CandidateEvidence::MachoSwiftMetadata
+                            }
+                        },
+                    );
+                    // A symbol table name of the same start keeps precedence.
+                    if let Some(candidate) = state.candidates.get_mut(&address)
+                        && candidate.name.is_none()
+                    {
+                        candidate.name = Some(name);
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(error) => discovery
+                .warnings
+                .push(format!("Mach-O runtime metadata starts skipped: {error}")),
         }
     }
     if image.info.format == "pe" {
