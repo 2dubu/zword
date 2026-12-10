@@ -875,7 +875,7 @@ struct ProfileKey {
     /// relocations, and PE x86-64 alignment padding never starts a
     /// function. Absent from every key made before v125, which keeps its
     /// sweep id and the discovery it was planned with. Mach-O arm64 plans
-    /// carry the marker of sweep v138 instead
+    /// carry the marker of sweep v140 instead
     /// ([`MACHO_UNWIND_STARTS_DISCOVERY`]), or that of v136 when they were
     /// made under it ([`MACHO_METADATA_STARTS_DISCOVERY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -902,16 +902,16 @@ const STUB_PADDING_DISCOVERY: &str = concat!(identity_version!(), "+image-sweep-
 /// keep their keys and discovery.
 const MACHO_METADATA_STARTS_DISCOVERY: &str = concat!(identity_version!(), "+image-sweep-v136");
 
-/// Sweep v138: the discovery marker new Mach-O arm64 (v117) plans carry in
+/// Sweep v140: the discovery marker new Mach-O arm64 (v117) plans carry in
 /// place of the v136 marker. Discovery seeds the functions the metadata
 /// lists, as v136 does, and also the function-entry rows of the compact
 /// unwind index (`DiscoveryPolicy::macho_unwind_starts`). Plans made under
 /// v136 keep its marker, their sweep ids and their candidates.
-const MACHO_UNWIND_STARTS_DISCOVERY: &str = concat!(identity_version!(), "+image-sweep-v138");
+const MACHO_UNWIND_STARTS_DISCOVERY: &str = concat!(identity_version!(), "+image-sweep-v140");
 
 /// The key of a new plan: the latest semantic key, plus the discovery
 /// marker of the formats whose discovery a later sweep version changes
-/// (v125 for ELF x86-64 and PE32+ x64, v138 for Mach-O arm64). The Mach-O
+/// (v125 for ELF x86-64 and PE32+ x64, v140 for Mach-O arm64). The Mach-O
 /// markers came with the XOR-and-carry addition key, so no plan carries one
 /// under an earlier semantic key: the keys of plans made before that layer
 /// (`*_newest_key`) take the v125 marker alone. When a later layer moves
@@ -927,7 +927,7 @@ fn metadata_starts_newest_key(key: ProfileKey) -> ProfileKey {
     with_macho_metadata_starts_discovery(with_stub_padding_discovery(latest_semantic_key(key)))
 }
 
-/// The v138 discovery marker for the Mach-O arm64 profile new plans take
+/// The v140 discovery marker for the Mach-O arm64 profile new plans take
 /// (v117); every other key as it is.
 fn with_macho_unwind_starts_discovery(mut key: ProfileKey) -> ProfileKey {
     if key.name == MACHO_AARCH64_OBJC_MESSAGES_SWEEP_PROFILE {
@@ -10494,9 +10494,9 @@ mod tests {
     }
 
     #[test]
-    fn v138_discovery_marks_new_macho_arm64_plans_and_keeps_those_of_v136() -> Result<()> {
+    fn v140_discovery_marks_new_macho_arm64_plans_and_keeps_those_of_v136() -> Result<()> {
         let limits = DiscoveryLimits::default();
-        assert!(MACHO_UNWIND_STARTS_DISCOVERY.ends_with("+image-sweep-v138"));
+        assert!(MACHO_UNWIND_STARTS_DISCOVERY.ends_with("+image-sweep-v140"));
         let name = MACHO_AARCH64_OBJC_MESSAGES_SWEEP_PROFILE;
         let latest = latest_semantic_key(profile(name));
         let v136 = metadata_starts_newest_key(profile(name));
