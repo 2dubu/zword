@@ -609,9 +609,9 @@ pub(crate) struct DiscoveryPolicy {
     /// Seed the function-entry rows of a Mach-O arm64 image's compact
     /// unwind index (`__TEXT,__unwind_info`), as the ELF unwind index
     /// already seeds an ELF image (sweep plans with the discovery marker of
-    /// v138). The linker writes a row for a function whether or not
-    /// anything calls it directly, so the rows reach functions of an image
-    /// without `LC_FUNCTION_STARTS` that only an indirect call reaches.
+    /// v140). A row identifies a start even without a direct caller or
+    /// `LC_FUNCTION_STARTS`, but ld64 can coalesce adjacent functions that
+    /// have the same encoding and no language-specific data (LSDA).
     /// Off in [`DiscoveryPolicy::CURRENT`], like `macho_metadata_starts`:
     /// the function and code indexes keep the candidates they have.
     pub macho_unwind_starts: bool,
