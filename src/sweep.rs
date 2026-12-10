@@ -3038,6 +3038,7 @@ fn prepare_sweep_plan<'a, T>(
                     arm32_elf_core: profile.name == ARM32_ELF_CORE_SWEEP_PROFILE,
                     macho_metadata_starts: profile.discovery.as_deref()
                         == Some(MACHO_METADATA_STARTS_DISCOVERY),
+                    macho_unwind_starts: false,
                     objc_tail_stubs: matches!(
                         profile.name.as_str(),
                         MACHO_SELECTOR_TAIL_SWEEP_PROFILE

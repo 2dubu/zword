@@ -606,6 +606,15 @@ pub(crate) struct DiscoveryPolicy {
     /// indexes keep the candidates they have until a function-index profile
     /// takes this seed.
     pub macho_metadata_starts: bool,
+    /// Seed the function-entry rows of a Mach-O arm64 image's compact
+    /// unwind index (`__TEXT,__unwind_info`), as the ELF unwind index
+    /// already seeds an ELF image (sweep plans with the discovery marker of
+    /// v138). The linker writes a row for a function whether or not
+    /// anything calls it directly, so the rows reach functions of an image
+    /// without `LC_FUNCTION_STARTS` that only an indirect call reaches.
+    /// Off in [`DiscoveryPolicy::CURRENT`], like `macho_metadata_starts`:
+    /// the function and code indexes keep the candidates they have.
+    pub macho_unwind_starts: bool,
 }
 
 impl DiscoveryPolicy {
@@ -620,6 +629,7 @@ impl DiscoveryPolicy {
         pe_any_size_runtime_table: true,
         arm32_elf_core: true,
         macho_metadata_starts: false,
+        macho_unwind_starts: false,
     };
 }
 
@@ -1151,6 +1161,24 @@ fn discover_core(
             Err(error) => discovery
                 .warnings
                 .push(format!("Mach-O runtime metadata starts skipped: {error}")),
+        }
+    }
+    if policy.macho_unwind_starts && image.info.format == "macho" {
+        match image.macho_unwind_function_starts() {
+            Ok(starts) => {
+                for address in starts {
+                    if state.is_code_address(address) {
+                        state.candidate(
+                            address,
+                            CandidateConfidence::UnwindTable,
+                            CandidateEvidence::UnwindTable,
+                        );
+                    }
+                }
+            }
+            Err(error) => discovery
+                .warnings
+                .push(format!("Mach-O compact unwind starts skipped: {error:#}")),
         }
     }
     if image.info.format == "pe" {
